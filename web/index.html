@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Tracker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#e8edf5;--ink:#17233b;--mute:#5d6b85;--card:#fff;--line:#d3dbe8;--accent:#2447d6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Manrope,"Segoe UI",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:20px;padding:36px 40px 18px}
+h1{margin:0;font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.sub{margin:8px 0 0;color:var(--mute)}
+.stats{display:flex;gap:32px}
+.stats b{display:block;font-size:30px;font-weight:800;line-height:1.1}
+.stats span{color:var(--mute);font-size:13px}
+button{font:inherit;cursor:pointer}
+.add{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:11px 20px;font-weight:600}
+.add:hover{background:#1a37ad}
+:focus-visible{outline:3px solid #8aa2ff;outline-offset:2px}
+main{display:grid;grid-template-columns:repeat(5,minmax(230px,1fr));gap:14px;padding:12px 40px 48px;overflow-x:auto}
+.col{background:rgba(255,255,255,.55);border-radius:14px;padding:12px;min-height:60vh;border-top:4px solid var(--c);transition:background .15s}
+.col.over{background:#fff;box-shadow:0 0 0 2px var(--c)}
+.col h2{margin:2px 4px 12px;font-size:15px;font-weight:800;display:flex;justify-content:space-between}
+.col h2 em{font-style:normal;color:var(--mute);font-weight:600}
+.job{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;cursor:grab}
+.job.drag{opacity:.4}
+.job strong{display:block;font-size:16px}
+.job p{margin:2px 0 8px;color:var(--mute)}
+.meta{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--mute);gap:8px}
+.job select{font:inherit;font-size:12.5px;border:1px solid var(--line);border-radius:6px;padding:2px 4px;background:#fff;color:var(--ink)}
+.del{background:none;border:0;color:var(--mute);font-size:12.5px;padding:2px 4px;border-radius:4px}
+.del:hover{color:#c62839}
+.empty{color:var(--mute);font-size:13px;padding:6px 4px}
+.hello{grid-column:1/-1;text-align:center;padding:48px 0;color:var(--mute)}
+dialog{border:0;border-radius:16px;padding:26px;width:min(440px,92vw);box-shadow:0 24px 70px rgba(23,35,59,.35)}
+dialog::backdrop{background:rgba(23,35,59,.45)}
+dialog h3{margin:0 0 16px;font-size:22px}
+label{display:block;font-weight:600;font-size:13px;margin-bottom:12px}
+input,textarea,dialog select{display:block;width:100%;margin-top:4px;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+.ghost{background:none;border:1px solid var(--line);border-radius:10px;padding:10px 16px}
+#err{color:#c62839;min-height:20px;font-size:13px;margin:0 0 6px}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#c62839;color:#fff;padding:10px 18px;border-radius:10px;display:none}
+@media(max-width:700px){header,main{padding-left:16px;padding-right:16px}h1{font-size:32px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Job Tracker</h1>
+    <p class="sub">Every application, from first click to final answer.</p>
+  </div>
+  <div class="stats" id="stats"></div>
+  <button class="add" id="open">Add application</button>
+</header>
+<main id="board"></main>
+<div id="toast" role="alert"></div>
+
+<dialog id="dlg">
+  <h3>Add application</h3>
+  <form id="f">
+    <div class="row">
+      <label>Company<input name="company" required maxlength="100"></label>
+      <label>Role<input name="role" required maxlength="120"></label>
+    </div>
+    <div class="row">
+      <label>Location<input name="location" maxlength="80" placeholder="Pune"></label>
+      <label>Applied on<input name="appliedOn" type="date"></label>
+    </div>
+    <label>Status<select name="status" id="st"></select></label>
+    <label>Notes<textarea name="notes" rows="2" placeholder="Referral, link, contact"></textarea></label>
+    <p id="err"></p>
+    <div class="actions"><button type="button" class="ghost" id="cancel">Cancel</button><button class="add">Save application</button></div>
+  </form>
+</dialog>
+
+<script>
+const S = ["Applied","Online Test","Interview","Offer","Rejected"];
+const COLOR = {"Applied":"#4b6bfb","Online Test":"#8a5cf6","Interview":"#e0950b","Offer":"#12a36b","Rejected":"#8b95a5"};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(url, method = "GET", data) {
+  const opt = {method};
+  if (data) { opt.headers = {"Content-Type":"application/x-www-form-urlencoded"}; opt.body = new URLSearchParams(data); }
+  const r = await fetch(url, opt), j = await r.json();
+  if (!r.ok) throw new Error(j.error || "Something went wrong.");
+  return j;
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", 3500); }
+
+async function load() {
+  try {
+    const [jobs, stats] = await Promise.all([api("/api/jobs"), api("/api/stats")]);
+    const total = jobs.length, replied = total - stats["Applied"];
+    $("stats").innerHTML = `<div><b>${total}</b><span>applications</span></div>
+      <div><b>${stats["Interview"]}</b><span>in interview</span></div>
+      <div><b>${total ? Math.round(replied / total * 100) : 0}%</b><span>heard back</span></div>`;
+    $("board").innerHTML = total ? "" : `<div class="hello">No applications yet. Add your first one, then drag it across as things move.</div>`;
+    S.forEach(s => {
+      const list = jobs.filter(j => j.status === s);
+      const col = document.createElement("section");
+      col.className = "col"; col.style.setProperty("--c", COLOR[s]);
+      col.innerHTML = `<h2>${s}<em>${list.length}</em></h2>` + (list.length ? list.map(card).join("") : `<div class="empty">Nothing here</div>`);
+      col.ondragover = e => { e.preventDefault(); col.classList.add("over"); };
+      col.ondragleave = () => col.classList.remove("over");
+      col.ondrop = e => { e.preventDefault(); move(e.dataTransfer.getData("id"), s); };
+      $("board").appendChild(col);
+    });
+    document.querySelectorAll(".job").forEach(el => {
+      el.ondragstart = e => { e.dataTransfer.setData("id", el.dataset.id); el.classList.add("drag"); };
+      el.ondragend = () => el.classList.remove("drag");
+    });
+    document.querySelectorAll(".job select").forEach(sel => sel.onchange = () => move(sel.closest(".job").dataset.id, sel.value));
+    document.querySelectorAll(".del").forEach(b => b.onclick = () => remove(b.closest(".job").dataset.id));
+  } catch (e) { toast(e.message); }
+}
+const card = j => `<article class="job" draggable="true" data-id="${j.id}" title="${esc(j.notes)}">
+  <strong>${esc(j.company)}</strong><p>${esc(j.role)}${j.location ? " in " + esc(j.location) : ""}</p>
+  <div class="meta"><span>${esc(j.appliedOn)}</span>
+  <select aria-label="Move ${esc(j.company)}">${S.map(s => `<option${s === j.status ? " selected" : ""}>${s}</option>`).join("")}</select>
+  <button class="del" aria-label="Delete ${esc(j.company)}">Delete</button></div></article>`;
+
+async function move(id, status) { try { await api("/api/jobs/" + id, "PUT", {status}); } catch (e) { toast(e.message); } load(); }
+async function remove(id) { if (confirm("Delete this application?")) { try { await api("/api/jobs/" + id, "DELETE"); } catch (e) { toast(e.message); } load(); } }
+
+$("st").innerHTML = S.map(s => `<option>${s}</option>`).join("");
+$("open").onclick = () => { $("f").reset(); $("err").textContent = ""; $("f").appliedOn.valueAsDate = new Date(); $("dlg").showModal(); };
+$("cancel").onclick = () => $("dlg").close();
+$("f").onsubmit = async e => {
+  e.preventDefault();
+  try { await api("/api/jobs", "POST", Object.fromEntries(new FormData($("f")))); $("dlg").close(); load(); }
+  catch (err) { $("err").textContent = err.message; }
+};
+load();
+</script>
+</body>
+</html>
